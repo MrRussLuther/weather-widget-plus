@@ -13,7 +13,13 @@ Item {
     property string providerId: 'om'
     // property string creditLink: 'https://open-meteo.com/'
     property string urlPrefixOm: 'https://api.open-meteo.com/v1/forecast?'
-    property string urlSuffixOm: '&daily=sunrise,sunset&hourly=temperature_2m,pressure_msl,precipitation,wind_speed_10m,wind_direction_10m,weather_code&current=temperature_2m,weather_code,pressure_msl,cloud_cover,relative_humidity_2m,wind_speed_10m,wind_direction_10m&timezone=GMT&forecast_days=8&wind_speed_unit=ms'
+    property string urlSuffixOm: '&daily=sunrise,sunset&hourly=temperature_2m,pressure_msl,precipitation,wind_speed_10m,wind_direction_10m,weather_code&current=temperature_2m,weather_code,pressure_msl,cloud_cover,relative_humidity_2m,wind_speed_10m,wind_direction_10m&timezone=GMT&forecast_days=8&past_days=' + pastDaysOm + '&wind_speed_unit=ms'
+
+    // The response starts at midnight GMT, which can be after midnight today
+    // in the display timezone. Asking for one past day keeps the whole of
+    // today available for the forecast list. The hourly and daily arrays
+    // therefore start pastDaysOm days before the current GMT date.
+    readonly property int pastDaysOm: 1
 
     property bool weatherDataFlag: false
     property bool sunRiseSetFlag: false
@@ -67,7 +73,7 @@ Item {
         function successSRAS(readingsArray) {
             dbgprint2("successSRAS")
 
-            dbgprint("Sunrise:" + JSON.stringify(readingsArray.daily.sunrise[0] + "+00:00"))
+            dbgprint("Sunrise:" + JSON.stringify(readingsArray.daily.sunrise[pastDaysOm] + "+00:00"))
             let offset = 0
             switch (main.timezoneType) {
                 case (0):
@@ -84,8 +90,8 @@ Item {
             if ((readingsArray.daily !== undefined)) {
 
 
-                currentWeatherModel.sunRise = new Date(readingsArray.daily.sunrise[0] + "+00:00")
-                currentWeatherModel.sunSet = new Date(readingsArray.daily.sunset[0] + "+00:00")
+                currentWeatherModel.sunRise = new Date(readingsArray.daily.sunrise[pastDaysOm] + "+00:00")
+                currentWeatherModel.sunSet = new Date(readingsArray.daily.sunset[pastDaysOm] + "+00:00")
 
                 currentWeatherModel.sunRiseTime = UnitUtils.convertDate(currentWeatherModel.sunRise, main.timezoneType, offset).toTimeString()
                 currentWeatherModel.sunSetTime = UnitUtils.convertDate(currentWeatherModel.sunSet, main.timezoneType, offset).toTimeString()
@@ -121,7 +127,7 @@ Item {
             var nfCurrentTimeString = UnitUtils.convertDate(new Date(currentWeather.time), 2, currentPlace.timezoneOffset).toTimeString()
             var nfCurrentTimeGMT = new Date(readingsArray.current.time)
             var nfCurrentTimeRAW = readingsArray.current.time
-            var nfIndex = nfCurrentTimeGMT.getHours()
+            var nfIndex = nfCurrentTimeGMT.getHours() + pastDaysOm * 24
             // var futureWeatherTemp = readingsArray.hourly.temperature_2m
             // var futureWeatherCond = readingsArray.hourly.weather_code
             currentWeatherModel.iconName = currentWeather["weather_code"] + 1
@@ -177,8 +183,8 @@ Item {
             // dbgprint("Updated=" + readingsArray.hourly.time[0] + "\t" + currentWeatherModel.sunRise + "\t" + currentWeatherModel.sunSet)
             // dbgprint("Updated=" + updated/1000 + "\t" + sunRise/1000 + "\t" + sunSet/1000)
             // dbgprint("Updated=" + updated/1000 + "\t" + (updated > sunRise) + "\t" + (updated < sunSet))
-            let sunRise = new Date(readingsArray.daily.sunrise[0])
-            let sunSet = new Date(readingsArray.daily.sunset[0])
+            let sunRise = new Date(readingsArray.daily.sunrise[pastDaysOm])
+            let sunSet = new Date(readingsArray.daily.sunset[pastDaysOm])
             let updated = nfCurrentTimeGMT
             currentWeatherModel.isDay = ((updated > sunRise) && (updated < sunSet)) ? 0 : 1
 
@@ -217,20 +223,16 @@ Item {
                     break;
             }
 
-            var localOffset = Math.abs(currentPlace.timezoneOffset / 3600)
-            // dbgprint2("localOffset:" + localOffset)
             let wd = readingsArray.hourly
-            let wdPtr = Math.round(localOffset) //Math.abs(currentPlace.timezoneOffset / 3600) // 0 | 3 | 23
-            // Math.abs(currentPlace.timezoneOffset / 3600)
-            // let currentPlace.timezoneOffset = readingsArray.utc_offset_seconds
-            // let omPtr = 8
+            // Start the list at midnight today in the display timezone.
+            let todayStart = UnitUtils.convertDate(new Date(), main.timezoneType, offset)
+            todayStart.setHours(0, 0, 0, 0)
+            let wdPtr = 0
             var localTime =  UnitUtils.convertDate(new Date(wd.time[wdPtr] + ":00Z"), 2, currentPlace.timezoneOffset)
             var displayTime = UnitUtils.convertDate(new Date(wd.time[wdPtr] + ":00Z"), main.timezoneType, offset)
-            while ((wdPtr < wd.time.length) && ((displayTime.getHours() - 3) % 6 ) != 0) {
-
+            while ((wdPtr < wd.time.length - 1) && (displayTime < todayStart)) {
                 wdPtr++
-                //omPtr++
-                displayTime = UnitUtils.convertDate(new Date(wd.time[wdPtr]), main.timezoneType, offset)
+                displayTime = UnitUtils.convertDate(new Date(wd.time[wdPtr] + ":00Z"), main.timezoneType, offset)
             }
             let x = 0
             let y = 0
@@ -323,7 +325,7 @@ Item {
             dbgprint("Sunrise \t(GMT)" + new Date(currentWeatherModel.sunRise).toTimeString() + "\t(LOCAL)" + sunrise1.toTimeString())
             dbgprint("Sunset \t(GMT)" + new Date(currentWeatherModel.sunSet).toTimeString() + "\t(LOCAL)" + sunset1.toTimeString())
 
-            var hourFrom = dateFromRaw.getHours()
+            var hourFrom = dateFromRaw.getHours() + pastDaysOm * 24
             var hourFromRound = Math.round(hourFrom)
 
             var localOffset = Math.abs(currentPlace.timezoneOffset / 3600)
